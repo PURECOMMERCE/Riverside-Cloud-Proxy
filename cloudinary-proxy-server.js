@@ -144,18 +144,17 @@ app.get('/cloudinary/list', async (req, res) => {
     // IMPORTANT: Do NOT include signature in params when generating signature
     const timestamp = Math.round(Date.now() / 1000);
     
-    // Try with trailing slash - Cloudinary folders often need this
-    const prefixWithSlash = folderPath.endsWith('/') ? folderPath : folderPath + '/';
-    
+    // Cloudinary uses asset_folder parameter to filter by folder name
+    // NOT prefix (prefix filters by public_id, which doesn't include folder path)
     const params = {
       type: 'upload',
-      prefix: prefixWithSlash,
+      asset_folder: folderPath, // Use asset_folder instead of prefix
       max_results: 500,
       api_key: CLOUDINARY_API_KEY,
       timestamp: timestamp.toString()
     };
     
-    console.log(`[Proxy] Using prefix: "${prefixWithSlash}" (original: "${folderPath}")`);
+    console.log(`[Proxy] Using asset_folder: "${folderPath}"`);
 
     console.log('[Proxy] Parameters (before signature):', JSON.stringify(params, null, 2));
 
@@ -210,39 +209,6 @@ app.get('/cloudinary/list', async (req, res) => {
           folder: r.folder,
           format: r.format
         })));
-      } else {
-        // If no results with trailing slash, try without trailing slash
-        console.log(`[Proxy] No results with trailing slash, trying without...`);
-        const prefixWithoutSlash = folderPath.replace(/\/$/, '');
-        const params2 = {
-          type: 'upload',
-          prefix: prefixWithoutSlash,
-          max_results: 500,
-          api_key: CLOUDINARY_API_KEY,
-          timestamp: timestamp.toString()
-        };
-        const signature2 = generateSignature(params2, CLOUDINARY_API_SECRET);
-        params2.signature = signature2;
-        const queryString2 = Object.keys(params2).sort().map(key => `${key}=${encodeURIComponent(params2[key])}`).join('&');
-        const apiUrl2 = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString2}`;
-        
-        const response2 = await fetch(apiUrl2, {
-          headers: {
-            'Authorization': `Basic ${basicAuth}`
-          }
-        });
-        const data2 = await response2.json();
-        
-        console.log(`[Proxy] Second attempt (no slash) status: ${response2.status}`);
-        console.log(`[Proxy] Second attempt found: ${data2.resources?.length || 0} images`);
-        
-        if (data2.resources?.length > 0) {
-          return res.json({
-            resources: data2.resources || [],
-            total_count: data2.total_count || 0,
-            next_cursor: data2.next_cursor || null
-          });
-        }
       }
       
       // Return the resources in the format expected by the gallery
