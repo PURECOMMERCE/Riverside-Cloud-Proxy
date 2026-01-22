@@ -213,10 +213,17 @@ app.get('/cloudinary/list', async (req, res) => {
       } else {
         // If no results with trailing slash, try without trailing slash
         console.log(`[Proxy] No results with trailing slash, trying without...`);
-        params.prefix = prefixWithoutSlash;
-        const signature2 = generateSignature(params, CLOUDINARY_API_SECRET);
-        params.signature = signature2;
-        const queryString2 = Object.keys(params).sort().map(key => `${key}=${encodeURIComponent(params[key])}`).join('&');
+        const prefixWithoutSlash = folderPath.replace(/\/$/, '');
+        const params2 = {
+          type: 'upload',
+          prefix: prefixWithoutSlash,
+          max_results: 500,
+          api_key: CLOUDINARY_API_KEY,
+          timestamp: timestamp.toString()
+        };
+        const signature2 = generateSignature(params2, CLOUDINARY_API_SECRET);
+        params2.signature = signature2;
+        const queryString2 = Object.keys(params2).sort().map(key => `${key}=${encodeURIComponent(params2[key])}`).join('&');
         const apiUrl2 = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString2}`;
         
         const response2 = await fetch(apiUrl2, {
