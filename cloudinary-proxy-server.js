@@ -148,12 +148,20 @@ app.get('/cloudinary/list', async (req, res) => {
       .join('&');
 
     // Call Cloudinary Admin API
+    // Try Basic Auth first as a test, then fall back to signature if needed
     const apiUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString}`;
     
     console.log(`[Proxy] Calling Cloudinary API for folder: ${folderPath}`);
     console.log(`[Proxy] API URL (without credentials): ${apiUrl.replace(/api_key=[^&]+/, 'api_key=***').replace(/signature=[^&]+/, 'signature=***')}`);
     
-    const response = await fetch(apiUrl);
+    // Try with Basic Auth to verify credentials work
+    const basicAuth = Buffer.from(`${CLOUDINARY_API_KEY}:${CLOUDINARY_API_SECRET}`).toString('base64');
+    
+    const response = await fetch(apiUrl, {
+      headers: {
+        'Authorization': `Basic ${basicAuth}`
+      }
+    });
     const data = await response.json();
     
     console.log(`[Proxy] Cloudinary response status: ${response.status}`);
