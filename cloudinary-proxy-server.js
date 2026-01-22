@@ -49,21 +49,37 @@ if (!CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
 
 /**
  * Generate Cloudinary API signature
+ * Format: SHA1(sorted_params_as_query_string + api_secret)
  */
 function generateSignature(params, apiSecret) {
-  // Sort parameters alphabetically
+  // Sort parameters alphabetically by key
   const sortedKeys = Object.keys(params).sort();
   
-  // Build query string
+  // Build query string - values should be URL encoded
   const queryString = sortedKeys
-    .map(key => `${key}=${encodeURIComponent(params[key])}`)
+    .map(key => {
+      const value = params[key];
+      // Handle different value types
+      if (Array.isArray(value)) {
+        return value.map(v => `${key}[]=${encodeURIComponent(v)}`).join('&');
+      }
+      return `${key}=${encodeURIComponent(value)}`;
+    })
     .join('&');
   
-  // Create string to sign: queryString + apiSecret
+  // Create string to sign: queryString + apiSecret (no separator)
   const stringToSign = queryString + apiSecret;
   
+  console.log('[Proxy] Signature generation:');
+  console.log('[Proxy]   Query string:', queryString);
+  console.log('[Proxy]   String to sign (masked):', stringToSign.replace(apiSecret, '***SECRET***'));
+  
   // Generate SHA-1 hash
-  return crypto.createHash('sha1').update(stringToSign).digest('hex');
+  const signature = crypto.createHash('sha1').update(stringToSign).digest('hex');
+  
+  console.log('[Proxy]   Generated signature:', signature);
+  
+  return signature;
 }
 
 /**
@@ -76,6 +92,9 @@ app.get('/cloudinary/list', async (req, res) => {
     const folderPath = req.query.folder || '';
     
     console.log(`[Proxy] Request for folder: ${folderPath}`);
+    console.log(`[Proxy] Cloud Name: ${CLOUDINARY_CLOUD_NAME}`);
+    console.log(`[Proxy] API Key: ${CLOUDINARY_API_KEY ? '***set***' : 'NOT SET'}`);
+    console.log(`[Proxy] API Secret: ${CLOUDINARY_API_SECRET ? '***set***' : 'NOT SET'}`);
     
     if (!folderPath) {
       return res.status(400).json({ 
@@ -84,7 +103,17 @@ app.get('/cloudinary/list', async (req, res) => {
       });
     }
 
+    // Validate credentials
+    if (!CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
+      console.error('[Proxy] Missing credentials!');
+      return res.status(500).json({
+        error: 'Server configuration error',
+        message: 'Cloudinary API credentials not configured'
+      });
+    }
+
     // Generate Cloudinary API parameters
+    // IMPORTANT: Do NOT include signature in params when generating signature
     const timestamp = Math.round(Date.now() / 1000);
     const params = {
       type: 'upload',
@@ -94,11 +123,19 @@ app.get('/cloudinary/list', async (req, res) => {
       timestamp: timestamp.toString()
     };
 
-    // Generate signature
+    console.log('[Proxy] Parameters (before signature):', JSON.stringify(params, null, 2));
+
+    // Generate signature (signature is NOT included in params yet)
     const signature = generateSignature(params, CLOUDINARY_API_SECRET);
+    
+    console.log('[Proxy] Generated signature:', signature);
+    console.log('[Proxy] API Key being used:', CLOUDINARY_API_KEY);
+    console.log('[Proxy] API Secret length:', CLOUDINARY_API_SECRET ? CLOUDINARY_API_SECRET.length : 'NOT SET');
+    
+    // Now add signature to params
     params.signature = signature;
 
-    // Build final query string
+    // Build final query string with signature included
     const queryString = Object.keys(params)
       .sort()
       .map(key => `${key}=${encodeURIComponent(params[key])}`)
@@ -108,9 +145,15 @@ app.get('/cloudinary/list', async (req, res) => {
     const apiUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString}`;
     
     console.log(`[Proxy] Calling Cloudinary API for folder: ${folderPath}`);
+    console.log(`[Proxy] API URL (without credentials): ${apiUrl.replace(/api_key=[^&]+/, 'api_key=***').replace(/signature=[^&]+/, 'signature=***')}`);
     
     const response = await fetch(apiUrl);
     const data = await response.json();
+    
+    console.log(`[Proxy] Cloudinary response status: ${response.status}`);
+    if (!response.ok) {
+      console.error('[Proxy] Cloudinary error response:', JSON.stringify(data, null, 2));
+    }
 
     if (response.ok) {
       console.log(`[Proxy] Success: Found ${data.resources?.length || 0} images`);
