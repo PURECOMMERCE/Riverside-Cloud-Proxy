@@ -50,20 +50,26 @@ if (!CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
 /**
  * Generate Cloudinary API signature
  * Format: SHA1(sorted_params_as_query_string + api_secret)
+ * 
+ * IMPORTANT: According to Cloudinary docs, parameters should be:
+ * 1. Sorted alphabetically by key
+ * 2. Values should NOT be URL-encoded when building the string to sign
+ * 3. But the final query string sent to API SHOULD be URL-encoded
  */
 function generateSignature(params, apiSecret) {
   // Sort parameters alphabetically by key
   const sortedKeys = Object.keys(params).sort();
   
-  // Build query string - values should be URL encoded
+  // Build query string for signature - values should NOT be URL-encoded
+  // This is the key difference - Cloudinary expects unencoded values in signature
   const queryString = sortedKeys
     .map(key => {
       const value = params[key];
       // Handle different value types
       if (Array.isArray(value)) {
-        return value.map(v => `${key}[]=${encodeURIComponent(v)}`).join('&');
+        return value.map(v => `${key}[]=${v}`).join('&');
       }
-      return `${key}=${encodeURIComponent(value)}`;
+      return `${key}=${value}`;
     })
     .join('&');
   
@@ -71,11 +77,11 @@ function generateSignature(params, apiSecret) {
   const stringToSign = queryString + apiSecret;
   
   console.log('[Proxy] Signature generation:');
-  console.log('[Proxy]   Query string:', queryString);
+  console.log('[Proxy]   Query string (for signature, unencoded):', queryString);
   console.log('[Proxy]   String to sign (masked):', stringToSign.replace(apiSecret, '***SECRET***'));
   
   // Generate SHA-1 hash
-  const signature = crypto.createHash('sha1').update(stringToSign).digest('hex');
+  const signature = crypto.createHash('sha1').update(stringToSign, 'utf8').digest('hex');
   
   console.log('[Proxy]   Generated signature:', signature);
   
