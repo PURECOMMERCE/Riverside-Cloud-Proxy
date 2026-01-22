@@ -127,13 +127,19 @@ app.get('/cloudinary/list', async (req, res) => {
     // Generate Cloudinary API parameters
     // IMPORTANT: Do NOT include signature in params when generating signature
     const timestamp = Math.round(Date.now() / 1000);
+    
+    // Try with trailing slash - Cloudinary folders often need this
+    const prefixWithSlash = folderPath.endsWith('/') ? folderPath : folderPath + '/';
+    
     const params = {
       type: 'upload',
-      prefix: folderPath,
+      prefix: prefixWithSlash,
       max_results: 500,
       api_key: CLOUDINARY_API_KEY,
       timestamp: timestamp.toString()
     };
+    
+    console.log(`[Proxy] Using prefix: "${prefixWithSlash}" (original: "${folderPath}")`);
 
     console.log('[Proxy] Parameters (before signature):', JSON.stringify(params, null, 2));
 
@@ -171,12 +177,20 @@ app.get('/cloudinary/list', async (req, res) => {
     const data = await response.json();
     
     console.log(`[Proxy] Cloudinary response status: ${response.status}`);
+    console.log(`[Proxy] Full API response:`, JSON.stringify(data, null, 2));
+    
     if (!response.ok) {
       console.error('[Proxy] Cloudinary error response:', JSON.stringify(data, null, 2));
     }
 
     if (response.ok) {
       console.log(`[Proxy] Success: Found ${data.resources?.length || 0} images`);
+      console.log(`[Proxy] Total count: ${data.total_count || 0}`);
+      console.log(`[Proxy] First few resources:`, data.resources?.slice(0, 3).map(r => ({
+        public_id: r.public_id,
+        folder: r.folder,
+        format: r.format
+      })));
       
       // Return the resources in the format expected by the gallery
       res.json({
