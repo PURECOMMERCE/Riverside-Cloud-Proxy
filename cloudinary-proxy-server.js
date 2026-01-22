@@ -95,7 +95,12 @@ function generateSignature(params, apiSecret) {
  */
 app.get('/cloudinary/list', async (req, res) => {
   try {
-    const folderPath = req.query.folder || '';
+    let folderPath = req.query.folder || '';
+    
+    // Remove leading slashes and media_library/folders/ prefix if present
+    // Cloudinary API expects just the folder path, not the full console URL path
+    folderPath = folderPath.replace(/^\/+/, ''); // Remove leading slashes
+    folderPath = folderPath.replace(/^media_library\/folders\//, ''); // Remove media_library/folders/ prefix if present
     
     console.log(`[Proxy] Request for folder: ${folderPath}`);
     console.log(`[Proxy] Cloud Name: ${CLOUDINARY_CLOUD_NAME}`);
@@ -105,7 +110,7 @@ app.get('/cloudinary/list', async (req, res) => {
     if (!folderPath) {
       return res.status(400).json({ 
         error: 'Folder path is required',
-        message: 'Please provide a folder parameter: ?folder=your-folder-name'
+        message: 'Please provide a folder parameter: ?folder=your-folder-name or ?folder=media_library/folders/your-folder-name'
       });
     }
 
