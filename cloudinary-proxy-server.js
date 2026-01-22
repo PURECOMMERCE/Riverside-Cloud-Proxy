@@ -268,6 +268,58 @@ app.get('/cloudinary/list', async (req, res) => {
 });
 
 /**
+ * Debug endpoint - list ALL resources to see folder structure
+ */
+app.get('/cloudinary/debug', async (req, res) => {
+  try {
+    const timestamp = Math.round(Date.now() / 1000);
+    const params = {
+      type: 'upload',
+      max_results: 50, // Just get first 50 to see structure
+      api_key: CLOUDINARY_API_KEY,
+      timestamp: timestamp.toString()
+    };
+    
+    const signature = generateSignature(params, CLOUDINARY_API_SECRET);
+    params.signature = signature;
+    
+    const queryString = Object.keys(params).sort().map(key => `${key}=${encodeURIComponent(params[key])}`).join('&');
+    const apiUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString}`;
+    
+    const basicAuth = Buffer.from(`${CLOUDINARY_API_KEY}:${CLOUDINARY_API_SECRET}`).toString('base64');
+    const response = await fetch(apiUrl, {
+      headers: { 'Authorization': `Basic ${basicAuth}` }
+    });
+    const data = await response.json();
+    
+    // Extract unique folders from the resources
+    const folders = new Set();
+    data.resources?.forEach(r => {
+      if (r.folder) folders.add(r.folder);
+      // Also check public_id for folder structure
+      if (r.public_id && r.public_id.includes('/')) {
+        const folderPart = r.public_id.substring(0, r.public_id.lastIndexOf('/'));
+        if (folderPart) folders.add(folderPart);
+      }
+    });
+    
+    res.json({
+      status: response.status,
+      total_resources: data.resources?.length || 0,
+      sample_resources: data.resources?.slice(0, 5).map(r => ({
+        public_id: r.public_id,
+        folder: r.folder,
+        format: r.format
+      })),
+      unique_folders: Array.from(folders).sort(),
+      all_resources: data.resources
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
  * Health check endpoint
  */
 app.get('/health', (req, res) => {
