@@ -101,6 +101,7 @@ app.get('/cloudinary/list', async (req, res) => {
     // Cloudinary API expects just the folder path, not the full console URL path
     folderPath = folderPath.replace(/^\/+/, ''); // Remove leading slashes
     folderPath = folderPath.replace(/^media_library\/folders\//, ''); // Remove media_library/folders/ prefix if present
+    folderPath = folderPath.replace(/^Home\//, ''); // Remove "Home/" prefix if present (Home is the root folder)
     
     console.log(`[Proxy] Request for folder: ${folderPath}`);
     console.log(`[Proxy] Cloud Name: ${CLOUDINARY_CLOUD_NAME}`);
