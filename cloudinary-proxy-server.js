@@ -97,11 +97,27 @@ app.get('/cloudinary/list', async (req, res) => {
   try {
     let folderPath = req.query.folder || '';
     
-    // Remove leading slashes and media_library/folders/ prefix if present
-    // Cloudinary API expects just the folder path, not the full console URL path
+    // Remove leading slashes and various prefixes
     folderPath = folderPath.replace(/^\/+/, ''); // Remove leading slashes
-    folderPath = folderPath.replace(/^media_library\/folders\//, ''); // Remove media_library/folders/ prefix if present
-    folderPath = folderPath.replace(/^Home\//, ''); // Remove "Home/" prefix if present (Home is the root folder)
+    folderPath = folderPath.replace(/^assets\/media_library\/folders\//, ''); // Remove assets/media_library/folders/ prefix
+    folderPath = folderPath.replace(/^media_library\/folders\//, ''); // Remove media_library/folders/ prefix
+    folderPath = folderPath.replace(/^Home\//, ''); // Remove "Home/" prefix
+    
+    // If the path is just a folder ID (hex string), we can't use it directly with prefix
+    // Cloudinary API uses folder paths, not IDs. Folder IDs are only for the console UI
+    // In this case, we'll need to list all resources and filter, or the user needs to provide the folder name
+    const isFolderId = /^[a-f0-9]{32}$/i.test(folderPath);
+    
+    if (isFolderId) {
+      console.log(`[Proxy] WARNING: Folder ID detected (${folderPath}). Cloudinary API uses folder paths, not IDs.`);
+      console.log(`[Proxy] You need to use the folder name (e.g., "Prize_Giving_2025"), not the folder ID.`);
+      return res.status(400).json({
+        error: 'Invalid folder path',
+        message: 'Cloudinary API requires folder paths (e.g., "Prize_Giving_2025"), not folder IDs. Please use the folder name as it appears in Cloudinary.',
+        received: req.query.folder,
+        extracted: folderPath
+      });
+    }
     
     console.log(`[Proxy] Request for folder: ${folderPath}`);
     console.log(`[Proxy] Cloud Name: ${CLOUDINARY_CLOUD_NAME}`);
@@ -184,13 +200,43 @@ app.get('/cloudinary/list', async (req, res) => {
     }
 
     if (response.ok) {
-      console.log(`[Proxy] Success: Found ${data.resources?.length || 0} images`);
+      const resourceCount = data.resources?.length || 0;
+      console.log(`[Proxy] Success: Found ${resourceCount} images`);
       console.log(`[Proxy] Total count: ${data.total_count || 0}`);
-      console.log(`[Proxy] First few resources:`, data.resources?.slice(0, 3).map(r => ({
-        public_id: r.public_id,
-        folder: r.folder,
-        format: r.format
-      })));
+      
+      if (resourceCount > 0) {
+        console.log(`[Proxy] First few resources:`, data.resources?.slice(0, 3).map(r => ({
+          public_id: r.public_id,
+          folder: r.folder,
+          format: r.format
+        })));
+      } else {
+        // If no results with trailing slash, try without trailing slash
+        console.log(`[Proxy] No results with trailing slash, trying without...`);
+        params.prefix = prefixWithoutSlash;
+        const signature2 = generateSignature(params, CLOUDINARY_API_SECRET);
+        params.signature = signature2;
+        const queryString2 = Object.keys(params).sort().map(key => `${key}=${encodeURIComponent(params[key])}`).join('&');
+        const apiUrl2 = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString2}`;
+        
+        const response2 = await fetch(apiUrl2, {
+          headers: {
+            'Authorization': `Basic ${basicAuth}`
+          }
+        });
+        const data2 = await response2.json();
+        
+        console.log(`[Proxy] Second attempt (no slash) status: ${response2.status}`);
+        console.log(`[Proxy] Second attempt found: ${data2.resources?.length || 0} images`);
+        
+        if (data2.resources?.length > 0) {
+          return res.json({
+            resources: data2.resources || [],
+            total_count: data2.total_count || 0,
+            next_cursor: data2.next_cursor || null
+          });
+        }
+      }
       
       // Return the resources in the format expected by the gallery
       res.json({
