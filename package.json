@@ -1,0 +1,24 @@
+{
+  "name": "cloudinary-proxy",
+  "version": "1.0.0",
+  "description": "Shopify app proxy server for Cloudinary API",
+  "main": "cloudinary-proxy-server.js",
+  "scripts": {
+    "start": "node cloudinary-proxy-server.js",
+    "dev": "node cloudinary-proxy-server.js"
+  },
+  "keywords": [
+    "shopify",
+    "cloudinary",
+    "proxy"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "node-fetch": "^2.6.7"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

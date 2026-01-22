@@ -1,0 +1,1 @@
+web: node cloudinary-proxy-server.js
