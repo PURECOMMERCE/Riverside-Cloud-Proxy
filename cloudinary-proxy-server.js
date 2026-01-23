@@ -182,9 +182,40 @@ app.get('/cloudinary/list', async (req, res) => {
     if (response.ok) {
       console.log(`[Proxy] Success: Found ${data.resources?.length || 0} images`);
       
-      // Return the resources in the format expected by the gallery
+      // Cloudinary list API doesn't return context by default
+      // Fetch context for images that have context_updated_at (indicating they have metadata)
+      const resources = data.resources || [];
+      const resourcesWithContext = await Promise.all(
+        resources.map(async (resource) => {
+          // Only fetch context if the image has been updated with context
+          if (resource.last_updated?.context_updated_at) {
+            try {
+              const contextUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image/upload/${encodeURIComponent(resource.public_id)}`;
+              const contextResponse = await fetch(contextUrl, {
+                headers: {
+                  'Authorization': `Basic ${authString}`
+                }
+              });
+              
+              if (contextResponse.ok) {
+                const contextData = await contextResponse.json();
+                // Merge context into the resource
+                if (contextData.context) {
+                  resource.context = contextData.context;
+                }
+              }
+            } catch (error) {
+              console.error(`[Proxy] Error fetching context for ${resource.public_id}:`, error.message);
+              // Continue without context if fetch fails
+            }
+          }
+          return resource;
+        })
+      );
+      
+      // Return the resources with context in the format expected by the gallery
       res.json({
-        resources: data.resources || [],
+        resources: resourcesWithContext,
         total_count: data.total_count || 0,
         next_cursor: data.next_cursor || null
       });
