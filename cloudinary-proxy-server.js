@@ -46,9 +46,9 @@ app.use(express.urlencoded({ extended: true }));
 // CLOUDINARY_CLOUD_NAME=die3uggzi
 // CLOUDINARY_API_KEY=your-api-key
 // CLOUDINARY_API_SECRET=your-api-secret
-const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || 'die3uggzi';
-const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY;
-const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET;
+const CLOUDINARY_CLOUD_NAME = (process.env.CLOUDINARY_CLOUD_NAME || 'die3uggzi').trim();
+const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY ? process.env.CLOUDINARY_API_KEY.trim() : null;
+const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET ? process.env.CLOUDINARY_API_SECRET.trim() : null;
 
 // Validate credentials
 if (!CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
