@@ -142,48 +142,36 @@ app.get('/cloudinary/list', async (req, res) => {
     console.log(`[Proxy] Original folder path: "${folderPath}"`);
     console.log(`[Proxy] Normalized folder path: "${normalizedFolderPath}"`);
     
+    // Build query parameters (no signature needed with Basic Auth)
     const params = {
-      api_key: CLOUDINARY_API_KEY,
       max_results: 500,
       asset_folder: normalizedFolderPath, // Use asset_folder to filter by folder assignment
-      timestamp: timestamp.toString(),
       type: 'upload'
     };
-    
-    // Note: Parameters should be sorted alphabetically for signature
-    // But we'll sort them in generateSignature function
 
-    console.log('[Proxy] Parameters (before signature):', JSON.stringify(params, null, 2));
+    console.log('[Proxy] Parameters:', JSON.stringify(params, null, 2));
 
-    // Generate signature (signature is NOT included in params yet)
-    const signature = generateSignature(params, CLOUDINARY_API_SECRET);
-    
-    console.log('[Proxy] Generated signature:', signature);
-    console.log('[Proxy] API Key being used:', CLOUDINARY_API_KEY);
-    console.log('[Proxy] API Secret length:', CLOUDINARY_API_SECRET ? CLOUDINARY_API_SECRET.length : 'NOT SET');
-    console.log('[Proxy] Cloud Name:', CLOUDINARY_CLOUD_NAME);
-    
-    // IMPORTANT: Verify credentials match cloud name
-    // The API key and secret must belong to the cloud name specified
-    console.log('[Proxy] ⚠️  Make sure API key/secret belong to cloud:', CLOUDINARY_CLOUD_NAME);
-    
-    // Now add signature to params
-    params.signature = signature;
-
-    // Build final query string with signature included
-    // IMPORTANT: Sort alphabetically for the final URL too
+    // Build query string
     const queryString = Object.keys(params)
       .sort()
       .map(key => `${key}=${encodeURIComponent(params[key])}`)
       .join('&');
 
-    // Call Cloudinary Admin API
+    // Call Cloudinary Admin API with Basic Auth
     const apiUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString}`;
     
-    console.log(`[Proxy] Calling Cloudinary API for folder: ${folderPath}`);
-    console.log(`[Proxy] API URL (without credentials): ${apiUrl.replace(/api_key=[^&]+/, 'api_key=***').replace(/signature=[^&]+/, 'signature=***')}`);
+    // Create Basic Auth header
+    const authString = Buffer.from(`${CLOUDINARY_API_KEY}:${CLOUDINARY_API_SECRET}`).toString('base64');
     
-    const response = await fetch(apiUrl);
+    console.log(`[Proxy] Calling Cloudinary API for folder: ${folderPath}`);
+    console.log(`[Proxy] API URL: ${apiUrl}`);
+    console.log(`[Proxy] Using Basic Auth with API Key: ${CLOUDINARY_API_KEY}`);
+    
+    const response = await fetch(apiUrl, {
+      headers: {
+        'Authorization': `Basic ${authString}`
+      }
+    });
     const data = await response.json();
     
     console.log(`[Proxy] Cloudinary response status: ${response.status}`);
