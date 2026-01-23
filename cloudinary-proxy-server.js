@@ -180,13 +180,34 @@ app.get('/cloudinary/list', async (req, res) => {
     }
 
     if (response.ok) {
-      console.log(`[Proxy] Success: Found ${data.resources?.length || 0} images`);
+      console.log(`[Proxy] Success: Found ${data.resources?.length || 0} images from Cloudinary API`);
+      
+      // Filter resources by asset_folder to ensure we only return images from the requested folder
+      // Cloudinary's asset_folder parameter sometimes doesn't filter correctly, so we filter client-side
+      let resources = data.resources || [];
+      
+      // Filter to only include images that match the requested folder
+      const filteredResources = resources.filter(resource => {
+        const resourceFolder = resource.asset_folder || '';
+        // Compare normalized folder paths (case-insensitive, trimmed)
+        const resourceFolderNormalized = resourceFolder.trim().toLowerCase();
+        const requestedFolderNormalized = normalizedFolderPath.trim().toLowerCase();
+        
+        const matches = resourceFolderNormalized === requestedFolderNormalized;
+        
+        if (!matches && resources.length > 0) {
+          console.log(`[Proxy] Filtering out image: ${resource.public_id} (folder: "${resourceFolder}" != requested: "${normalizedFolderPath}")`);
+        }
+        
+        return matches;
+      });
+      
+      console.log(`[Proxy] After filtering: ${filteredResources.length} images match folder "${normalizedFolderPath}"`);
       
       // Cloudinary list API doesn't return context by default
       // Fetch context for images that have context_updated_at (indicating they have metadata)
-      const resources = data.resources || [];
       const resourcesWithContext = await Promise.all(
-        resources.map(async (resource) => {
+        filteredResources.map(async (resource) => {
           // Only fetch context if the image has been updated with context
           if (resource.last_updated?.context_updated_at) {
             try {
@@ -213,10 +234,10 @@ app.get('/cloudinary/list', async (req, res) => {
         })
       );
       
-      // Return the resources with context in the format expected by the gallery
+      // Return the filtered resources with context in the format expected by the gallery
       res.json({
         resources: resourcesWithContext,
-        total_count: data.total_count || 0,
+        total_count: resourcesWithContext.length,
         next_cursor: data.next_cursor || null
       });
     } else {
