@@ -14,7 +14,16 @@
 
 const express = require('express');
 const crypto = require('crypto');
-const fetch = require('node-fetch'); // Use 'node-fetch' for Node < 18, or built-in fetch for Node 18+
+
+// Use built-in fetch for Node 18+, or node-fetch for older versions
+let fetch;
+try {
+  // Try to use built-in fetch (Node 18+)
+  fetch = globalThis.fetch || require('node-fetch');
+} catch (e) {
+  // Fallback to node-fetch if built-in fetch not available
+  fetch = require('node-fetch');
+}
 
 const app = express();
 
@@ -95,29 +104,7 @@ function generateSignature(params, apiSecret) {
  */
 app.get('/cloudinary/list', async (req, res) => {
   try {
-    let folderPath = req.query.folder || '';
-    
-    // Remove leading slashes and various prefixes
-    folderPath = folderPath.replace(/^\/+/, ''); // Remove leading slashes
-    folderPath = folderPath.replace(/^assets\/media_library\/folders\//, ''); // Remove assets/media_library/folders/ prefix
-    folderPath = folderPath.replace(/^media_library\/folders\//, ''); // Remove media_library/folders/ prefix
-    folderPath = folderPath.replace(/^Home\//, ''); // Remove "Home/" prefix
-    
-    // If the path is just a folder ID (hex string), we can't use it directly with prefix
-    // Cloudinary API uses folder paths, not IDs. Folder IDs are only for the console UI
-    // In this case, we'll need to list all resources and filter, or the user needs to provide the folder name
-    const isFolderId = /^[a-f0-9]{32}$/i.test(folderPath);
-    
-    if (isFolderId) {
-      console.log(`[Proxy] WARNING: Folder ID detected (${folderPath}). Cloudinary API uses folder paths, not IDs.`);
-      console.log(`[Proxy] You need to use the folder name (e.g., "Prize_Giving_2025"), not the folder ID.`);
-      return res.status(400).json({
-        error: 'Invalid folder path',
-        message: 'Cloudinary API requires folder paths (e.g., "Prize_Giving_2025"), not folder IDs. Please use the folder name as it appears in Cloudinary.',
-        received: req.query.folder,
-        extracted: folderPath
-      });
-    }
+    const folderPath = req.query.folder || '';
     
     console.log(`[Proxy] Request for folder: ${folderPath}`);
     console.log(`[Proxy] Cloud Name: ${CLOUDINARY_CLOUD_NAME}`);
@@ -127,7 +114,7 @@ app.get('/cloudinary/list', async (req, res) => {
     if (!folderPath) {
       return res.status(400).json({ 
         error: 'Folder path is required',
-        message: 'Please provide a folder parameter: ?folder=your-folder-name or ?folder=media_library/folders/your-folder-name'
+        message: 'Please provide a folder parameter: ?folder=your-folder-name'
       });
     }
 
@@ -144,17 +131,27 @@ app.get('/cloudinary/list', async (req, res) => {
     // IMPORTANT: Do NOT include signature in params when generating signature
     const timestamp = Math.round(Date.now() / 1000);
     
-    // Cloudinary uses asset_folder parameter to filter by folder name
-    // NOT prefix (prefix filters by public_id, which doesn't include folder path)
+    // Normalize folder path - remove leading/trailing slashes and prefixes
+    let normalizedFolderPath = folderPath.trim();
+    // Remove common prefixes that users might include
+    normalizedFolderPath = normalizedFolderPath.replace(/^\/+/, ''); // Remove leading slashes
+    normalizedFolderPath = normalizedFolderPath.replace(/^media_library\/folders\//, ''); // Remove media_library/folders/ prefix
+    normalizedFolderPath = normalizedFolderPath.replace(/^Home\//, ''); // Remove Home/ prefix
+    normalizedFolderPath = normalizedFolderPath.replace(/\/+$/, ''); // Remove trailing slashes
+    
+    console.log(`[Proxy] Original folder path: "${folderPath}"`);
+    console.log(`[Proxy] Normalized folder path: "${normalizedFolderPath}"`);
+    
     const params = {
-      type: 'upload',
-      asset_folder: folderPath, // Use asset_folder instead of prefix
-      max_results: 500,
       api_key: CLOUDINARY_API_KEY,
-      timestamp: timestamp.toString()
+      max_results: 500,
+      asset_folder: normalizedFolderPath, // Use asset_folder to filter by folder assignment
+      timestamp: timestamp.toString(),
+      type: 'upload'
     };
     
-    console.log(`[Proxy] Using asset_folder: "${folderPath}"`);
+    // Note: Parameters should be sorted alphabetically for signature
+    // But we'll sort them in generateSignature function
 
     console.log('[Proxy] Parameters (before signature):', JSON.stringify(params, null, 2));
 
@@ -164,52 +161,38 @@ app.get('/cloudinary/list', async (req, res) => {
     console.log('[Proxy] Generated signature:', signature);
     console.log('[Proxy] API Key being used:', CLOUDINARY_API_KEY);
     console.log('[Proxy] API Secret length:', CLOUDINARY_API_SECRET ? CLOUDINARY_API_SECRET.length : 'NOT SET');
+    console.log('[Proxy] Cloud Name:', CLOUDINARY_CLOUD_NAME);
+    
+    // IMPORTANT: Verify credentials match cloud name
+    // The API key and secret must belong to the cloud name specified
+    console.log('[Proxy] ⚠️  Make sure API key/secret belong to cloud:', CLOUDINARY_CLOUD_NAME);
     
     // Now add signature to params
     params.signature = signature;
 
     // Build final query string with signature included
+    // IMPORTANT: Sort alphabetically for the final URL too
     const queryString = Object.keys(params)
       .sort()
       .map(key => `${key}=${encodeURIComponent(params[key])}`)
       .join('&');
 
     // Call Cloudinary Admin API
-    // Try Basic Auth first as a test, then fall back to signature if needed
     const apiUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString}`;
     
     console.log(`[Proxy] Calling Cloudinary API for folder: ${folderPath}`);
     console.log(`[Proxy] API URL (without credentials): ${apiUrl.replace(/api_key=[^&]+/, 'api_key=***').replace(/signature=[^&]+/, 'signature=***')}`);
     
-    // Try with Basic Auth to verify credentials work
-    const basicAuth = Buffer.from(`${CLOUDINARY_API_KEY}:${CLOUDINARY_API_SECRET}`).toString('base64');
-    
-    const response = await fetch(apiUrl, {
-      headers: {
-        'Authorization': `Basic ${basicAuth}`
-      }
-    });
+    const response = await fetch(apiUrl);
     const data = await response.json();
     
     console.log(`[Proxy] Cloudinary response status: ${response.status}`);
-    console.log(`[Proxy] Full API response:`, JSON.stringify(data, null, 2));
-    
     if (!response.ok) {
       console.error('[Proxy] Cloudinary error response:', JSON.stringify(data, null, 2));
     }
 
     if (response.ok) {
-      const resourceCount = data.resources?.length || 0;
-      console.log(`[Proxy] Success: Found ${resourceCount} images`);
-      console.log(`[Proxy] Total count: ${data.total_count || 0}`);
-      
-      if (resourceCount > 0) {
-        console.log(`[Proxy] First few resources:`, data.resources?.slice(0, 3).map(r => ({
-          public_id: r.public_id,
-          folder: r.folder,
-          format: r.format
-        })));
-      }
+      console.log(`[Proxy] Success: Found ${data.resources?.length || 0} images`);
       
       // Return the resources in the format expected by the gallery
       res.json({
@@ -230,58 +213,6 @@ app.get('/cloudinary/list', async (req, res) => {
       error: 'Internal server error', 
       message: error.message 
     });
-  }
-});
-
-/**
- * Debug endpoint - list ALL resources to see folder structure
- */
-app.get('/cloudinary/debug', async (req, res) => {
-  try {
-    const timestamp = Math.round(Date.now() / 1000);
-    const params = {
-      type: 'upload',
-      max_results: 50, // Just get first 50 to see structure
-      api_key: CLOUDINARY_API_KEY,
-      timestamp: timestamp.toString()
-    };
-    
-    const signature = generateSignature(params, CLOUDINARY_API_SECRET);
-    params.signature = signature;
-    
-    const queryString = Object.keys(params).sort().map(key => `${key}=${encodeURIComponent(params[key])}`).join('&');
-    const apiUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/resources/image?${queryString}`;
-    
-    const basicAuth = Buffer.from(`${CLOUDINARY_API_KEY}:${CLOUDINARY_API_SECRET}`).toString('base64');
-    const response = await fetch(apiUrl, {
-      headers: { 'Authorization': `Basic ${basicAuth}` }
-    });
-    const data = await response.json();
-    
-    // Extract unique folders from the resources
-    const folders = new Set();
-    data.resources?.forEach(r => {
-      if (r.folder) folders.add(r.folder);
-      // Also check public_id for folder structure
-      if (r.public_id && r.public_id.includes('/')) {
-        const folderPart = r.public_id.substring(0, r.public_id.lastIndexOf('/'));
-        if (folderPart) folders.add(folderPart);
-      }
-    });
-    
-    res.json({
-      status: response.status,
-      total_resources: data.resources?.length || 0,
-      sample_resources: data.resources?.slice(0, 5).map(r => ({
-        public_id: r.public_id,
-        folder: r.folder,
-        format: r.format
-      })),
-      unique_folders: Array.from(folders).sort(),
-      all_resources: data.resources
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
   }
 });
 
